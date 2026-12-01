@@ -55,6 +55,36 @@
                 </a>
             </p>
         </section>
+        <section class="api-card">
+            <p class="eyebrow">Manage Services</p>
+            <h2>Edit and Delete</h2>
+
+            <p class="endpoint">
+                <strong>PUT</strong>
+                <code>/api/services/:id</code>
+            </p>
+
+            <p>
+                Update an existing service using its ID. Submit the same
+                required fields used when adding a service.
+                Service details are validated with Joi.
+            </p>
+
+            <p class="endpoint">
+                <strong>DELETE</strong>
+                <code>/api/services/:id</code>
+            </p>
+
+            <p>
+                Delete a service using its ID. The ID is validated with Joi.
+                Successful edits and deletions return HTTP 200.
+            </p>
+
+            <a class="button"
+            href="https://bradenpg4.github.io/strategybg/#/services">
+                Manage Services →
+            </a>
+        </section>
         <a class="website-link"
            href="https://bradenpg4.github.io/strategybg/">
             Visit the Strategy Bridge Group website
