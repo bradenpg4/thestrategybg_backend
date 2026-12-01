@@ -4,8 +4,10 @@ const path = require("path");
 
 const app = express();
 const port = process.env.PORT || 3001;
+const { serviceSchema } = require("./service-schema");
 
 app.use(cors());
+app.use(express.json({ limit: "100kb" }));
 
 const services = [
     {
@@ -82,12 +84,51 @@ const services = [
     }
 ];
 
-// Part 11: provide the services array through a GET request.
+app.get("/api/services", (req, res) => {
+    res.json(services);
+});
 app.get("/api/services", (req, res) => {
     res.json(services);
 });
 
-// Serves the API homepage, stylesheet, and images.
+app.post("/api/services", (req, res) => {
+    const { error, value } = serviceSchema.validate(req.body, {
+        abortEarly: false
+    });
+
+    if (error) {
+        const errors = Object.fromEntries(
+            error.details.map((detail) => [
+                detail.path[0] || "form",
+                detail.message
+            ])
+        );
+
+        return res.status(400).json({
+            success: false,
+            message: "Please correct the highlighted fields.",
+            errors
+        });
+    }
+
+    const nextId = services.reduce(
+        (highest, service) => Math.max(highest, service._id),
+        0
+    ) + 1;
+
+    const newService = {
+        _id: nextId,
+        ...value
+    };
+
+    services.push(newService);
+
+    return res.status(201).json({
+        success: true,
+        message: "Service added successfully.",
+        service: newService
+    });
+});
 app.use(express.static(path.join(__dirname, "public")));
 
 app.listen(port, "0.0.0.0", () => {
