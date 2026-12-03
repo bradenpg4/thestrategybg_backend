@@ -1,144 +1,68 @@
+require("dotenv").config();
+
 const express = require("express");
 const cors = require("cors");
+const mongoose = require("mongoose");
+const multer = require("multer");
+const Joi = require("joi");
 const path = require("path");
+const fs = require("fs");
+const { randomUUID } = require("crypto");
+
+const service = require("./models/service");
+const { serviceSchema } = require("./service-schema");
 
 const app = express();
 const port = process.env.PORT || 3001;
-const { serviceSchema } = require("./service-schema");
-const Joi = require("joi");
+
+const publicDirectory = path.join(__dirname, "public");
+const uploadDirectory = path.join(publicDirectory, "uploads");
+
+fs.mkdirSync(uploadDirectory, { recursive: true });
 
 app.use(cors());
 app.use(express.json({ limit: "100kb" }));
 
-const services = [
-    {
-        _id: 1,
-        title: "Strategic Planning",
-        category: "Strategy",
-        duration: "4-8 weeks",
-        audience: "Business owners and leadership teams",
-        description: "Create a focused plan that connects goals, priorities, and practical next steps.",
-        image: "images/image-008.jpg"
-    },
-    {
-        _id: 2,
-        title: "Organizational Improvement",
-        category: "Operations",
-        duration: "6-10 weeks",
-        audience: "Organizations improving internal systems",
-        description: "Identify process challenges and improve the systems that support your team.",
-        image: "images/image-012.jpg"
-    },
-    {
-        _id: 3,
-        title: "Leadership Development",
-        category: "Leadership",
-        duration: "Ongoing support",
-        audience: "New and experienced leaders",
-        description: "Build confidence, communication, and decision-making skills for leaders.",
-        image: "images/image-010.jpg"
-    },
-    {
-        _id: 4,
-        title: "Team Alignment",
-        category: "Teams",
-        duration: "3-6 weeks",
-        audience: "Teams needing stronger collaboration",
-        description: "Help teams establish shared priorities, responsibilities, and ways of working.",
-        image: "images/image-014.jpg"
-    },
-    {
-        _id: 5,
-        title: "Process Review",
-        category: "Operations",
-        duration: "2-4 weeks",
-        audience: "Teams with inefficient workflows",
-        description: "Review workflows to locate bottlenecks and opportunities for improvement.",
-        image: "images/image-006.jpg"
-    },
-    {
-        _id: 6,
-        title: "Goal Setting Workshops",
-        category: "Strategy",
-        duration: "1-2 sessions",
-        audience: "Leadership teams",
-        description: "Bring leadership teams together to define meaningful and measurable goals.",
-        image: "images/image-004.jpg"
-    },
-    {
-        _id: 7,
-        title: "Change Management Support",
-        category: "Leadership",
-        duration: "Based on your needs",
-        audience: "Organizations navigating change",
-        description: "Guide leaders and teams through organizational change with clarity and care.",
-        image: "images/image-002.jpg"
-    },
-    {
-        _id: 8,
-        title: "Progress Measurement",
-        category: "Performance",
-        duration: "2-5 weeks",
-        audience: "Organizations measuring results",
-        description: "Create simple ways to track results, accountability, and meaningful progress.",
-        image: "images/image-016.jpg"
-    }
+app.use(express.static(publicDirectory));
+
+const allowedTypes = [
+    "image/jpeg",
+    "image/png",
+    "image/webp"
 ];
 
-app.get("/api/services", (req, res) => {
-    res.json(services);
-});
-app.get("/api/services", (req, res) => {
-    res.json(services);
-});
+const upload = multer({
+    storage: multer.memoryStorage(),
 
-app.post("/api/services", (req, res) => {
-    const { error, value } = serviceSchema.validate(req.body, {
-        abortEarly: false
-    });
+    limits: {
+        fileSize: 5 * 1024 * 1024,
+        files: 1,
+        fields: 5,
+        fieldSize: 5000
+    },
 
-    if (error) {
-        const errors = Object.fromEntries(
-            error.details.map((detail) => [
-                detail.path[0] || "form",
-                detail.message
-            ])
-        );
+    fileFilter(req, file, callback) {
+        if (!allowedTypes.includes(file.mimetype)) {
+            const error = new Error(
+                "Please upload a JPG, PNG, or WebP picture."
+            );
 
-        return res.status(400).json({
-            success: false,
-            message: "Please correct the highlighted fields.",
-            errors
-        });
+            error.status = 400;
+            error.field = "image";
+            return callback(error);
+        }
+
+        callback(null, true);
     }
-
-    const nextId = services.reduce(
-        (highest, service) => Math.max(highest, service._id),
-        0
-    ) + 1;
-
-    const newService = {
-        _id: nextId,
-        ...value
-    };
-
-    services.push(newService);
-
-    return res.status(201).json({
-        success: true,
-        message: "Service added successfully.",
-        service: newService
-    });
 });
 
-const serviceIdSchema = Joi.number()
-    .integer()
-    .min(1)
-    .max(Number.MAX_SAFE_INTEGER)
+const idSchema = Joi.string()
+    .hex()
+    .length(24)
     .required();
 
-function validateServiceId(req, res, next) {
-    const { error, value } = serviceIdSchema.validate(req.params.id);
+function validateId(req, res, next) {
+    const { error } = idSchema.validate(req.params.id);
 
     if (error) {
         return res.status(400).json({
@@ -147,11 +71,10 @@ function validateServiceId(req, res, next) {
         });
     }
 
-    req.serviceId = value;
     next();
 }
 
-app.put("/api/services/:id", validateServiceId, (req, res) => {
+function validateFields(req, res, next) {
     const { error, value } = serviceSchema.validate(req.body, {
         abortEarly: false
     });
@@ -171,53 +94,276 @@ app.put("/api/services/:id", validateServiceId, (req, res) => {
         });
     }
 
-    const index = services.findIndex(
-        (service) => service._id === req.serviceId
+    req.serviceData = value;
+    next();
+}
+
+// Check the picture's header before saving it.
+function getImageExtension(file) {
+    const buffer = file.buffer;
+
+    const isJpeg =
+        buffer.length >= 3 &&
+        buffer[0] === 0xff &&
+        buffer[1] === 0xd8 &&
+        buffer[2] === 0xff;
+
+    const isPng =
+        buffer.length >= 8 &&
+        buffer.subarray(0, 8).equals(
+            Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+        );
+
+    const isWebp =
+        buffer.length >= 12 &&
+        buffer.toString("ascii", 0, 4) === "RIFF" &&
+        buffer.toString("ascii", 8, 12) === "WEBP";
+
+    if (file.mimetype === "image/jpeg" && isJpeg) return ".jpg";
+    if (file.mimetype === "image/png" && isPng) return ".png";
+    if (file.mimetype === "image/webp" && isWebp) return ".webp";
+
+    const error = new Error(
+        "The selected file is not a supported picture."
     );
 
-    if (index === -1) {
-        return res.status(404).json({
+    error.status = 400;
+    error.field = "image";
+    throw error;
+}
+
+async function savePicture(file) {
+    const extension = getImageExtension(file);
+    const filename = `${randomUUID()}${extension}`;
+
+    await fs.promises.writeFile(
+        path.join(uploadDirectory, filename),
+        file.buffer
+    );
+
+    return `uploads/${filename}`;
+}
+
+async function removeUploadedPicture(imagePath) {
+
+    if (
+        !imagePath ||
+        !/^uploads\/[a-f0-9-]{36}\.(jpg|png|webp)$/.test(imagePath)
+    ) {
+        return;
+    }
+
+    try {
+        await fs.promises.unlink(
+            path.join(publicDirectory, imagePath)
+        );
+    } catch (error) {
+        if (error.code !== "ENOENT") {
+            console.error("Picture cleanup failed:", error.message);
+        }
+    }
+}
+
+
+app.get("/api/services", async (req, res, next) => {
+    try {
+        const services = await service.find()
+            .sort({ createdAt: 1, _id: 1 });
+
+        res.json(services);
+    } catch (error) {
+        next(error);
+    }
+});
+
+app.post(
+    "/api/services",
+    upload.single("image"),
+    validateFields,
+    async (req, res, next) => {
+        let imagePath;
+
+        try {
+            if (!req.file) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Please select a service picture.",
+                    errors: {
+                        image: "A picture is required."
+                    }
+                });
+            }
+
+            imagePath = await savePicture(req.file);
+
+            const service = await service.create({
+                ...req.serviceData,
+                image: imagePath
+            });
+
+            return res.status(201).json({
+                success: true,
+                message: "Service added successfully.",
+                service
+            });
+        } catch (error) {
+            await removeUploadedPicture(imagePath);
+            next(error);
+        }
+    }
+);
+
+app.put(
+    "/api/services/:id",
+    validateId,
+    upload.single("image"),
+    validateFields,
+    async (req, res, next) => {
+        let newImagePath;
+
+        try {
+            const existingService = await service.findById(
+                req.params.id
+            );
+
+            if (!existingService) {
+                return res.status(404).json({
+                    success: false,
+                    message: "This service could not be found."
+                });
+            }
+
+            if (req.file) {
+                newImagePath = await savePicture(req.file);
+            }
+
+            const service = await service.findByIdAndUpdate(
+                req.params.id,
+                {
+                    $set: {
+                        ...req.serviceData,
+                        image: newImagePath || existingService.image
+                    }
+                },
+                {
+                    returnDocument: "after",
+                    runValidators: true
+                }
+            );
+
+            if (!service) {
+                await removeUploadedPicture(newImagePath);
+
+                return res.status(404).json({
+                    success: false,
+                    message: "This service could not be found."
+                });
+            }
+
+            if (newImagePath) {
+                await removeUploadedPicture(existingService.image);
+            }
+
+            return res.status(200).json({
+                success: true,
+                message: "Service updated successfully.",
+                service
+            });
+        } catch (error) {
+            await removeUploadedPicture(newImagePath);
+            next(error);
+        }
+    }
+);
+
+app.delete(
+    "/api/services/:id",
+    validateId,
+    async (req, res, next) => {
+        try {
+            const service = await service.findByIdAndDelete(
+                req.params.id
+            );
+
+            if (!service) {
+                return res.status(404).json({
+                    success: false,
+                    message: "This service could not be found."
+                });
+            }
+
+            await removeUploadedPicture(service.image);
+
+            return res.status(200).json({
+                success: true,
+                message: "Service deleted successfully.",
+                deletedId: String(service._id)
+            });
+        } catch (error) {
+            next(error);
+        }
+    }
+);
+
+app.use((error, req, res, next) => {
+    if (error instanceof multer.MulterError) {
+        const message = error.code === "LIMIT_FILE_SIZE"
+            ? "Pictures must be 5 MB or smaller."
+            : "Upload one picture and the required service fields.";
+
+        return res.status(400).json({
             success: false,
-            message: "This service could not be found."
+            message,
+            errors: { image: message }
         });
     }
 
-    const updatedService = {
-        _id: req.serviceId,
-        ...value
-    };
-
-    services[index] = updatedService;
-
-    return res.status(200).json({
-        success: true,
-        message: "Service updated successfully.",
-        service: updatedService
-    });
-});
-
-app.delete("/api/services/:id", validateServiceId, (req, res) => {
-    const index = services.findIndex(
-        (service) => service._id === req.serviceId
-    );
-
-    if (index === -1) {
-        return res.status(404).json({
+    if (error.status === 400) {
+        return res.status(400).json({
             success: false,
-            message: "This service could not be found."
+            message: error.message,
+            errors: error.field
+                ? { [error.field]: error.message }
+                : {}
         });
     }
 
-    const [deletedService] = services.splice(index, 1);
+    if (error.name === "ValidationError") {
+        return res.status(400).json({
+            success: false,
+            message: "The service information is invalid."
+        });
+    }
 
-    return res.status(200).json({
-        success: true,
-        message: "Service deleted successfully.",
-        deletedId: deletedService._id
+    console.error("Server error:", error.message);
+
+    return res.status(500).json({
+        success: false,
+        message: "The server could not complete this request."
     });
 });
-app.use(express.static(path.join(__dirname, "public")));
 
-app.listen(port, "0.0.0.0", () => {
-    console.log(`Server running on port ${port}`);
-});
+async function startServer() {
+    if (!process.env.MONGODB_URI) {
+        console.error("MONGODB_URI is missing from your .env file.");
+        process.exit(1);
+    }
+
+    try {
+        await mongoose.connect(process.env.MONGODB_URI, {
+            dbName: "strategybg",
+            serverSelectionTimeoutMS: 15000
+        });
+
+        console.log("Connected to MongoDB!");
+
+        app.listen(port, "0.0.0.0", () => {
+            console.log(`Server running on port ${port}`);
+        });
+    } catch (error) {
+        console.error("MongoDB connection failed:", error.message);
+        process.exit(1);
+    }
+}
+
+startServer();
