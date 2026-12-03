@@ -1,4 +1,10 @@
 require("dotenv").config();
+console.log("MongoDB environment check:", {
+    hasValue: Boolean(process.env.MONGODB_URI),
+    matchingKeys: Object.keys(process.env).filter((key) =>
+        key.toUpperCase().includes("MONGO")
+    )
+});
 
 const express = require("express");
 const cors = require("cors");
