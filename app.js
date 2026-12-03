@@ -9,7 +9,7 @@ const path = require("path");
 const fs = require("fs");
 const { randomUUID } = require("crypto");
 
-const service = require("./models/service");
+const Service = require("./models/service");
 const { serviceSchema } = require("./service-schema");
 
 const app = express();
@@ -167,7 +167,7 @@ async function removeUploadedPicture(imagePath) {
 
 app.get("/api/services", async (req, res, next) => {
     try {
-        const services = await service.find()
+        const services = await Service.find()
             .sort({ createdAt: 1, _id: 1 });
 
         res.json(services);
@@ -196,7 +196,7 @@ app.post(
 
             imagePath = await savePicture(req.file);
 
-            const service = await service.create({
+            const service = await Service.create({
                 ...req.serviceData,
                 image: imagePath
             });
@@ -222,7 +222,7 @@ app.put(
         let newImagePath;
 
         try {
-            const existingService = await service.findById(
+            const existingService = await Service.findById(
                 req.params.id
             );
 
@@ -237,7 +237,7 @@ app.put(
                 newImagePath = await savePicture(req.file);
             }
 
-            const service = await service.findByIdAndUpdate(
+            const service = await Service.findByIdAndUpdate(
                 req.params.id,
                 {
                     $set: {
@@ -281,7 +281,7 @@ app.delete(
     validateId,
     async (req, res, next) => {
         try {
-            const service = await service.findByIdAndDelete(
+            const service = await Service.findByIdAndDelete(
                 req.params.id
             );
 
@@ -292,7 +292,7 @@ app.delete(
                 });
             }
 
-            await removeUploadedPicture(service.image);
+            await removeUploadedPicture(Service.image);
 
             return res.status(200).json({
                 success: true,
